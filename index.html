@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>成长打卡</title>
+<style>
+:root {
+  --bg-primary: #1a1a2e;
+  --bg-card: #16213e;
+  --bg-card-hover: #1c2a4a;
+  --text-primary: #e0e0e0;
+  --text-secondary: #888;
+  --text-disabled: #555;
+  --accent: #00c896;
+  --accent-dim: rgba(0, 200, 150, 0.08);
+  --accent-hover: rgba(0, 200, 150, 0.15);
+  --danger: #ff4757;
+  --border: rgba(255, 255, 255, 0.06);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font-mono: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: 70px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel { display: none; padding: 20px 16px; }
+.panel.active { display: block; }
+
+.nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 64px;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border);
+  display: flex;
+  z-index: 100;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nav-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  gap: 4px;
+  transition: color .2s;
+}
+
+.nav-btn.active { color: var(--accent); }
+.nav-btn .icon { font-size: 22px; }
+
+.card {
+  background: var(--bg-card);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.checkin-item {
+  display: flex;
+  align-items: center;
+  padding: 14px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.03);
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: all .15s;
+  border: 1px solid transparent;
+  user-select: none;
+}
+
+.checkin-item.done {
+  background: var(--accent-dim);
+  border-color: rgba(0,200,150,0.12);
+}
+
+.checkin-item .status {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  margin-right: 12px;
+  flex-shrink: 0;
+  transition: all .2s;
+}
+
+.checkin-item.done .status {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.progress-ring {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto;
+}
+
+.progress-ring svg { transform: rotate(-90deg); }
+
+.progress-ring .bg {
+  fill: none;
+  stroke: rgba(255,255,255,0.08);
+  stroke-width: 6;
+}
+
+.progress-ring .fg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset .4s;
+}
+
+.progress-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.toast {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--accent);
+  color: #000;
+  padding: 10px 24px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  z-index: 999;
+  opacity: 0;
+  transition: opacity .3s;
+  pointer-events: none;
+}
+
+.toast.show { opacity: 1; }
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.6);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal {
+  background: var(--bg-card);
+  border-radius: var(--radius);
+  padding: 24px;
+  width: 100%;
+  max-width: 360px;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.modal h3 { margin-bottom: 16px; font-size: 17px; }
+
+.modal input, .modal textarea {
+  width: 100%;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+}
+
+.modal input:focus, .modal textarea:focus { border-color: var(--accent); }
+.modal textarea { resize: vertical; min-height: 80px; }
+
+.btn {
+  padding: 10px 20px;
+  border-radius: var(--radius-sm);
+  border: none;
+  font-size: 14px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all .15s;
+}
+
+.btn-primary { background: var(--accent); color: #000; }
+.btn-secondary { background: rgba(255,255,255,0.06); color: var(--text-primary); border: 1px solid var(--border); }
+.btn-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.btn-sm { padding: 6px 14px; font-size: 12px; }
+.btn-block { width: 100%; }
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.page-header h2 { font-size: 18px; font-weight: 700; }
+
+.streak-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--accent);
+}
+
+@keyframes drop {
+  0% { opacity: 1; transform: translateY(0) rotate(0); }
+  100% { opacity: 0; transform: translateY(-80px) rotate(360deg); }
+}
+
+@keyframes pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+.progress-ring.complete { animation: pulse .4s ease; }
+</style>
+</head>
+<body>
+
+<div class="panel active" id="panel-checkin">
+  <div class="page-header">
+    <div>
+      <h2 id="date-display">加载中...</h2>
+      <span class="streak-badge" id="streak-display">🔥 连续打卡 0 天</span>
+    </div>
+    <div class="progress-ring" id="progress-ring">
+      <svg width="72" height="72" viewBox="0 0 72 72">
+        <circle class="bg" cx="36" cy="36" r="30"/>
+        <circle class="fg" id="progress-circle" cx="36" cy="36" r="30"
+                stroke-dasharray="188.5" stroke-dashoffset="188.5"/>
+      </svg>
+      <div class="progress-text" id="progress-text">0%</div>
+    </div>
+  </div>
+  <div id="checkin-list"></div>
+  <button class="btn btn-secondary btn-block" id="btn-add-item" style="margin-top:12px;">+ 添加打卡项</button>
+</div>
+
+<div class="panel" id="panel-weekly">
+  <div class="page-header"><h2>📊 周复盘</h2></div>
+  <div id="weekly-content"></div>
+</div>
+
+<div class="panel" id="panel-milestones">
+  <div class="page-header"><h2>🎯 里程碑</h2></div>
+  <div id="milestone-list"></div>
+</div>
+
+<div class="panel" id="panel-settings">
+  <div class="page-header"><h2>⚙️ 设置</h2></div>
+  <div id="settings-content"></div>
+</div>
+
+<nav class="nav">
+  <button class="nav-btn active" data-tab="checkin"><span class="icon">🏠</span>今日打卡</button>
+  <button class="nav-btn" data-tab="weekly"><span class="icon">📊</span>周复盘</button>
+  <button class="nav-btn" data-tab="milestones"><span class="icon">🎯</span>里程碑</button>
+  <button class="nav-btn" data-tab="settings"><span class="icon">⚙️</span>设置</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+<div id="modal-container"></div>
+
+<script>
+const DEFAULT_ITEMS = [
+  { id: 'morning_en',    name: '英语听力磨耳朵', icon: '☀️', detail: '15min' },
+  { id: 'customers',     name: '联系5个客户',     icon: '💼', detail: '' },
+  { id: 'learn_new',     name: '学到1个新东西',   icon: '💡', detail: '' },
+  { id: 'evening_en',    name: '晚间英语学习',     icon: '🌙', detail: '30min' },
+  { id: 'evening_study', name: '晚间专业学习',     icon: '📚', detail: '30min' },
+  { id: 'daily_review',  name: '每日复盘',         icon: '📝', detail: '10min' },
+  { id: 'tomorrow_plan', name: '明日计划',         icon: '📋', detail: '5min' },
+  { id: 'exercise',      name: '运动半小时',       icon: '🏃', detail: '' },
+  { id: 'social',        name: '提升社交力',       icon: '🗣️', detail: '' },
+];
+
+const MILESTONE_DATA = [
+  { month: 1,  theme: '入职适应期', categories: { sales: ['产品知识考试通过', '能脱稿讲30分钟产品'], english: ['能读英文产品功能列表'], tech: ['搞清楚：SaaS是什么、API是什么'] } },
+  { month: 2,  theme: '第一个意向客户', categories: { sales: ['独立开发第一个意向客户'], english: ['生词本积累80词+'], tech: ['搞清楚：大模型/AI能做什么、不能做什么'] } },
+  { month: 3,  theme: '开第一单', categories: { sales: ['开第一单（金额不限）'], english: ['能读英文产品官网不加翻译'], tech: ['搞清楚：什么叫"痛点"、什么叫"ROI"'] } },
+  { month: 4,  theme: '稳定输出', categories: { sales: ['月拜访量团队前50%'], english: ['能用英文写3句话的跟进邮件'], tech: ['搞清楚：竞品之间的核心差异'] } },
+  { month: 5,  theme: '加速成长', categories: { sales: ['月成交2单+'], english: ['生词本积累200词+'], tech: ['了解：什么是RAG、什么是Agent'] } },
+  { month: 6,  theme: '站稳脚跟', categories: { sales: ['业绩稳定团队中游以上'], english: ['尝试用英文字幕看销售培训视频'], tech: ['能跟客户聊AI趋势'] } },
+  { month: 7,  theme: '突破舒适区', categories: { sales: ['谈下一个金额超平均客单价2倍的case'], english: ['用ChatGPT英文对话5轮不慌'], tech: ['学Python第1行代码'] } },
+  { month: 8,  theme: '冲刺TOP', categories: { sales: ['月业绩团队TOP3'], english: ['写一封完整的英文商务邮件（AI辅助）'], tech: ['能用Postman调通1个API'] } },
+  { month: 9,  theme: '老客户转介绍', categories: { sales: ['老客户转介绍第一单'], english: ['生词本积累400词+'], tech: ['搭建第1个AI小demo'] } },
+  { month: 10, theme: '企业级客户', categories: { sales: ['独立跟进一个企业级客户全流程'], english: ['能看英文产品文档70%不查字典'], tech: ['阿里云/腾讯云AI认证 → 报名'] } },
+  { month: 11, theme: '年度收尾', categories: { sales: ['年度业绩目标提前完成'], english: ['尝试用英文做5分钟产品介绍'], tech: ['AI认证 → 考过'] } },
+  { month: 12, theme: '年终冲刺', categories: { sales: ['团队年度TOP或明确晋升信号'], english: ['用英文开一次模拟销售会议'], tech: ['写一份AI+你所在行业的解决方案思路'] } },
+];
+
+const Storage = {
+  STORAGE_KEY: 'growth_checkin_data',
+
+  _defaultData() {
+    return {
+      version: 1,
+      customItems: [],
+      checkins: {},
+      weeklyReviews: {},
+      milestones: MILESTONE_DATA.map((m, i) => {
+        const items = {};
+        Object.keys(m.categories).forEach(cat => {
+          items[cat] = m.categories[cat].map(text => ({ text, done: false }));
+        });
+        return { month: m.month, theme: m.theme, unlocked: i === 0, items };
+      }),
+    };
+  },
+
+  load() {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY);
+      if (!raw) return this._defaultData();
+      const data = JSON.parse(raw);
+      if (data.milestones) {
+        data.milestones = data.milestones.map((saved, i) => {
+          const preset = this._defaultData().milestones[i];
+          if (!preset) return saved;
+          const merged = {};
+          Object.keys(preset.items).forEach(cat => {
+            const savedCat = (saved.items && saved.items[cat]) ? saved.items[cat] : [];
+            const savedMap = {};
+            savedCat.forEach(item => { savedMap[item.text] = item.done; });
+            merged[cat] = preset.items[cat].map(p => ({
+              text: p.text, done: savedMap[p.text] || false
+            }));
+            savedCat.forEach(item => {
+              if (!merged[cat].find(m => m.text === item.text)) {
+                merged[cat].push(item);
+              }
+            });
+          });
+          return { ...saved, items: merged };
+        });
+        const presetAll = this._defaultData().milestones;
+        while (data.milestones.length < presetAll.length) {
+          const i = data.milestones.length;
+          data.milestones.push(presetAll[i]);
+        }
+      }
+      return { ...this._defaultData(), ...data };
+    } catch (e) { return this._defaultData(); }
+  },
+
+  save(data) {
+    try {
+      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(data));
+    } catch (e) { UI.toast('存储空间不足，请导出数据后清理'); }
+  },
+
+  exportJSON() {
+    const data = this.load();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `成长打卡备份_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    localStorage.setItem('growth_last_export', Date.now().toString());
+  },
+
+  importJSON(file) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = JSON.parse(e.target.result);
+        if (!data.version || !data.checkins) throw new Error('Invalid format');
+        this.save(data);
+        location.reload();
+      } catch (err) { alert('❌ 文件格式不正确'); }
+    };
+    reader.readAsText(file);
+  },
+
+  resetAll() {
+    localStorage.removeItem(this.STORAGE_KEY);
+    location.reload();
+  },
+};
+
+const UI = {
+  initTabs() {
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        document.getElementById('panel-' + tab).classList.add('active');
+      });
+    });
+  },
+
+  toast(msg, duration = 2000) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._timeout);
+    el._timeout = setTimeout(() => el.classList.remove('show'), duration);
+  },
+
+  showModal(title, bodyHTML, onSave) {
+    const container = document.getElementById('modal-container');
+    container.innerHTML = `
+      <div class="modal-overlay" id="modal-overlay">
+        <div class="modal">
+          <h3>${title}</h3>
+          <div id="modal-body">${bodyHTML}</div>
+          <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end;">
+            <button class="btn btn-secondary" id="modal-cancel">取消</button>
+            <button class="btn btn-primary" id="modal-save">保存</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('modal-cancel').addEventListener('click', () => this.closeModal());
+    document.getElementById('modal-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-overlay') this.closeModal();
+    });
+    document.getElementById('modal-save').addEventListener('click', () => {
+      const result = onSave();
+      if (result !== false) this.closeModal();
+    });
+  },
+
+  closeModal() { document.getElementById('modal-container').innerHTML = ''; },
+  modalBody() { return document.getElementById('modal-body'); },
+};
+
+const App = {
+  data: null,
+
+  init() {
+    this.data = Storage.load();
+    UI.initTabs();
+    CheckinModule.init();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const lastVisit = localStorage.getItem('growth_last_visit');
+    if (lastVisit && lastVisit !== today) {
+      const yesterdayDone = (this.data.checkins[lastVisit] || []).length;
+      const total = this.getItems().length;
+      if (yesterdayDone < total && yesterdayDone > 0) {
+        setTimeout(() => UI.toast(`昨天完成了 ${yesterdayDone}/${total} 项，今天加油追回来！`), 1000);
+      }
+    }
+    localStorage.setItem('growth_last_visit', today);
+  },
+
+  getItems() {
+    return [...DEFAULT_ITEMS, ...this.data.customItems];
+  },
+};
+
+const CheckinModule = {
+  init() {
+    this.render();
+    this.updateProgress();
+    this.updateDate();
+    this.updateStreak();
+  },
+
+  getToday() { return new Date().toISOString().slice(0, 10); },
+
+  getTodayCheckins() {
+    return App.data.checkins[this.getToday()] || [];
+  },
+
+  isDone(itemId) {
+    return this.getTodayCheckins().includes(itemId);
+  },
+
+  toggle(itemId) {
+    const today = this.getToday();
+    if (!App.data.checkins[today]) App.data.checkins[today] = [];
+    const idx = App.data.checkins[today].indexOf(itemId);
+    if (idx > -1) {
+      App.data.checkins[today].splice(idx, 1);
+    } else {
+      App.data.checkins[today].push(itemId);
+    }
+    Storage.save(App.data);
+    this.render();
+    this.updateProgress();
+    this.celebrateIfComplete();
+  },
+
+  render() {
+    const items = App.getItems();
+    const list = document.getElementById('checkin-list');
+    list.innerHTML = items.map(item => {
+      const done = this.isDone(item.id);
+      return `
+        <div class="checkin-item ${done ? 'done' : ''}" data-id="${item.id}">
+          <div class="status">${done ? '✓' : ''}</div>
+          <div style="flex:1;">
+            <div style="font-size:15px;">${item.icon} ${item.name}</div>
+            ${item.detail ? '<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">' + item.detail + '</div>' : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.checkin-item').forEach(el => {
+      el.addEventListener('click', () => this.toggle(el.dataset.id));
+    });
+  },
+
+  updateProgress() {
+    const items = App.getItems();
+    const done = items.filter(i => this.isDone(i.id)).length;
+    const pct = items.length ? Math.round(done / items.length * 100) : 0;
+    document.getElementById('progress-text').textContent = pct + '%';
+    const totalLen = 188.5;
+    const offset = totalLen - (totalLen * pct / 100);
+    document.getElementById('progress-circle').setAttribute('stroke-dashoffset', offset);
+  },
+
+  updateDate() {
+    const now = new Date();
+    const days = ['日', '一', '二', '三', '四', '五', '六'];
+    document.getElementById('date-display').textContent =
+      `${now.getMonth() + 1}月${now.getDate()}日 周${days[now.getDay()]}`;
+  },
+
+  updateStreak() {
+    let streak = 0;
+    const d = new Date();
+    while (true) {
+      const key = d.toISOString().slice(0, 10);
+      const done = App.data.checkins[key] || [];
+      const total = App.getItems().length;
+      if (done.length >= total) { streak++; d.setDate(d.getDate() - 1); }
+      else break;
+    }
+    let emoji = '🔥';
+    if (streak >= 30) emoji = '🔥🔥🔥';
+    else if (streak >= 7) emoji = '🔥🔥';
+    document.getElementById('streak-display').textContent =
+      streak > 0 ? `${emoji} 连续打卡 ${streak} 天` : '今天开始打卡吧 💪';
+  },
+
+  celebrateIfComplete() {
+    const items = App.getItems();
+    const done = items.filter(i => this.isDone(i.id)).length;
+    if (done === items.length) {
+      document.getElementById('progress-ring').classList.add('complete');
+      setTimeout(() => document.getElementById('progress-ring').classList.remove('complete'), 400);
+      UI.toast('🎉 全部完成！今天太棒了！');
+      this.updateStreak();
+      const colors = ['#00c896', '#ff6b6b', '#ffd93d', '#6c5ce7', '#48dbfb'];
+      for (let i = 0; i < 20; i++) {
+        const p = document.createElement('div');
+        p.style.cssText = `position:fixed;width:8px;height:8px;border-radius:2px;background:${colors[Math.floor(Math.random()*colors.length)]};left:${Math.random()*100}%;top:40%;z-index:999;pointer-events:none;animation:drop 1.5s ease-out forwards;animation-delay:${Math.random()*.5}s;`;
+        document.body.appendChild(p);
+        setTimeout(() => p.remove(), 2000);
+      }
+    }
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => App.init());
+</script>
+</body>
+</html>
