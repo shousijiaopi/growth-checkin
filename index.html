@@ -520,6 +520,7 @@ const App = {
     });
 
     CheckinModule.init();
+    WeeklyModule.init();
 
     const today = localDate();
     const lastVisit = localStorage.getItem('growth_last_visit');
@@ -735,6 +736,127 @@ const showCustomItemMenu = (itemId) => {
     CheckinModule.updateStreak();
     UI.toast('🗑️ 已删除');
   });
+};
+
+const WeeklyModule = {
+  init() { this.render(); },
+
+  getWeekKey(date) {
+    const d = new Date(date);
+    const day = d.getDay() || 7;
+    d.setDate(d.getDate() + 4 - day);
+    const yearStart = new Date(d.getFullYear(), 0, 1);
+    const weekNum = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    return d.getFullYear() + '-W' + String(weekNum).padStart(2, '0');
+  },
+
+  getCurrentWeekKey() { return this.getWeekKey(new Date()); },
+
+  isSunday() { return new Date().getDay() === 0; },
+
+  render() {
+    const container = document.getElementById('weekly-content');
+    const wk = this.getCurrentWeekKey();
+    const review = App.data.weeklyReviews[wk];
+
+    let html = '';
+    if (review) {
+      html += `<div class="card">
+        <div style="font-size:14px;color:var(--accent);margin-bottom:8px;">📝 本周复盘已完成</div>
+        <div style="font-size:12px;color:var(--text-secondary);">完成率 ${review.totalRate || '—'}%</div>
+        <div style="font-size:12px;color:var(--text-secondary);">收获：${review.gain || '—'}</div>
+        <button class="btn btn-secondary btn-sm" style="margin-top:8px;" id="btn-edit-weekly">✏️ 修改</button>
+      </div>`;
+    } else {
+      html += `<div class="card">
+        <div style="font-size:14px;color:var(--text-secondary);margin-bottom:8px;">📝 本周还没写复盘</div>
+        ${this.isSunday() ? '<p style="font-size:12px;color:var(--accent);margin-bottom:8px;">今天是周日，该写复盘啦！</p>' : ''}
+        <button class="btn btn-primary btn-sm" id="btn-write-weekly">写周复盘</button>
+      </div>`;
+    }
+    container.innerHTML = html;
+
+    const writeBtn = document.getElementById('btn-write-weekly');
+    const editBtn = document.getElementById('btn-edit-weekly');
+    if (writeBtn) writeBtn.addEventListener('click', () => this.showForm());
+    if (editBtn) editBtn.addEventListener('click', () => this.showForm());
+
+    const allReviews = Object.entries(App.data.weeklyReviews)
+      .sort((a, b) => b[0].localeCompare(a[0]));
+    const prevReviews = allReviews.filter(([k]) => k !== wk);
+    if (prevReviews.length > 0) {
+      container.innerHTML += '<h3 style="font-size:14px;color:var(--text-secondary);margin:20px 0 8px;">历史复盘</h3>';
+      prevReviews.slice(0, 12).forEach(([key, r]) => {
+        container.innerHTML += `<div class="card" style="font-size:13px;opacity:0.7;">
+          <div>📅 ${key} · 完成率 ${r.totalRate || '—'}%</div>
+          <div style="color:var(--text-secondary);font-size:12px;">${r.gain || ''}</div>
+        </div>`;
+      });
+    }
+  },
+
+  calcStats() {
+    const stats = {};
+    App.getItems().forEach(item => { stats[item.id] = 0; });
+    const now = new Date();
+    const day = now.getDay() || 7;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - day + 1);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      const key = localDate(d);
+      const done = App.data.checkins[key] || [];
+      done.forEach(id => { if (stats[id] !== undefined) stats[id]++; });
+    }
+    return stats;
+  },
+
+  showForm() {
+    const wk = this.getCurrentWeekKey();
+    const existing = App.data.weeklyReviews[wk] || {};
+    const stats = this.calcStats();
+    const totalItems = App.getItems().length;
+    const totalDone = Object.values(stats).reduce((a, b) => a + b, 0);
+    const totalPossible = totalItems * 7;
+    const totalRate = totalPossible ? Math.round(totalDone / totalPossible * 100) : 0;
+
+    const itemsList = App.getItems().map(i => {
+      return `<div style="font-size:12px;color:var(--text-secondary);">${i.icon} ${i.name}：${stats[i.id] || 0}/7</div>`;
+    }).join('');
+
+    UI.showModal('📊 周复盘', `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="background:rgba(0,200,150,0.06);padding:10px;border-radius:6px;font-size:13px;">
+          <div style="font-weight:bold;margin-bottom:6px;">📊 本周打卡统计</div>
+          ${itemsList}
+          <div style="margin-top:6px;font-weight:bold;color:var(--accent);">总完成率：${totalRate}%</div>
+        </div>
+        <label style="font-size:12px;color:var(--text-secondary);">💡 本周最大收获</label>
+        <textarea id="wr-gain" rows="2" placeholder="这周最有成就感的事...">${existing.gain || ''}</textarea>
+        <label style="font-size:12px;color:var(--text-secondary);">⚠️ 本周最大教训</label>
+        <textarea id="wr-lesson" rows="2" placeholder="这周哪里做得不够好...">${existing.lesson || ''}</textarea>
+        <label style="font-size:12px;color:var(--text-secondary);">🔧 下周改进的一件事</label>
+        <input id="wr-improve" placeholder="只写一件，多了做不到" value="${existing.improve || ''}">
+        <label style="font-size:12px;color:var(--text-secondary);">💬 给自己的一句话</label>
+        <input id="wr-note" placeholder="鼓励或者提醒自己..." value="${existing.note || ''}">
+      </div>
+    `, () => {
+      App.data.weeklyReviews[wk] = {
+        stats,
+        totalRate,
+        gain: document.getElementById('wr-gain').value.trim(),
+        lesson: document.getElementById('wr-lesson').value.trim(),
+        improve: document.getElementById('wr-improve').value.trim(),
+        note: document.getElementById('wr-note').value.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      Storage.save(App.data);
+      this.render();
+      UI.toast('✅ 周复盘已保存');
+      return true;
+    });
+  },
 };
 
 document.addEventListener('DOMContentLoaded', () => App.init());
