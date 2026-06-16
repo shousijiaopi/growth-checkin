@@ -480,6 +480,45 @@ const App = {
   init() {
     this.data = Storage.load();
     UI.initTabs();
+
+    // 添加自定义打卡项
+    document.getElementById('btn-add-item').addEventListener('click', () => {
+      const bodyHTML = `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">图标 Emoji</label>
+            <input id="item-icon" type="text" value="⭐" maxlength="2" style="font-size:20px;text-align:center;">
+          </div>
+          <div>
+            <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">名称 *</label>
+            <input id="item-name" type="text" placeholder="如：喝水8杯" maxlength="20" required>
+          </div>
+          <div>
+            <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">描述（可选）</label>
+            <input id="item-detail" type="text" placeholder="如：每天" maxlength="20">
+          </div>
+        </div>
+      `;
+      UI.showModal('添加打卡项', bodyHTML, () => {
+        const name = UI.modalBody().querySelector('#item-name').value.trim();
+        if (!name) { UI.toast('请输入名称'); return false; }
+        const icon = UI.modalBody().querySelector('#item-icon').value.trim() || '⭐';
+        const detail = UI.modalBody().querySelector('#item-detail').value.trim();
+        App.data.customItems.push({
+          id: 'custom_' + Date.now(),
+          name: name,
+          icon: icon,
+          detail: detail
+        });
+        Storage.save(App.data);
+        CheckinModule.render();
+        CheckinModule.updateProgress();
+        CheckinModule.updateStreak();
+        UI.toast('✅ 已添加');
+        return true;
+      });
+    });
+
     CheckinModule.init();
 
     const today = localDate();
@@ -564,6 +603,23 @@ const CheckinModule = {
     list.querySelectorAll('.checkin-item').forEach(el => {
       el.addEventListener('click', () => this.toggle(el.dataset.id));
     });
+
+    // 长按/右键编辑删除自定义项目
+    list.querySelectorAll('.checkin-item').forEach(el => {
+      const itemId = el.dataset.id;
+      if (!itemId.startsWith('custom_')) return;
+
+      let pressTimer;
+      el.addEventListener('touchstart', () => {
+        pressTimer = setTimeout(() => showCustomItemMenu(itemId), 600);
+      });
+      el.addEventListener('touchend', () => clearTimeout(pressTimer));
+      el.addEventListener('touchmove', () => clearTimeout(pressTimer));
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        showCustomItemMenu(itemId);
+      });
+    });
   },
 
   updateProgress() {
@@ -619,6 +675,66 @@ const CheckinModule = {
       }
     }
   },
+};
+
+// --- 自定义打卡项管理 ---
+const showEditItemModal = (item) => {
+  const bodyHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">图标 Emoji</label>
+        <input id="item-icon" type="text" value="${item.icon}" maxlength="2" style="font-size:20px;text-align:center;">
+      </div>
+      <div>
+        <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">名称 *</label>
+        <input id="item-name" type="text" value="${item.name}" maxlength="20" required>
+      </div>
+      <div>
+        <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">描述（可选）</label>
+        <input id="item-detail" type="text" value="${item.detail || ''}" maxlength="20">
+      </div>
+    </div>
+  `;
+  UI.showModal('编辑打卡项', bodyHTML, () => {
+    const name = UI.modalBody().querySelector('#item-name').value.trim();
+    if (!name) { UI.toast('请输入名称'); return false; }
+    item.icon = UI.modalBody().querySelector('#item-icon').value.trim() || '⭐';
+    item.name = name;
+    item.detail = UI.modalBody().querySelector('#item-detail').value.trim();
+    Storage.save(App.data);
+    CheckinModule.render();
+    CheckinModule.updateProgress();
+    UI.toast('✅ 已更新');
+    return true;
+  });
+};
+
+const showCustomItemMenu = (itemId) => {
+  const item = App.data.customItems.find(i => i.id === itemId);
+  if (!item) return;
+  const bodyHTML = `
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn btn-primary btn-block" id="menu-edit">✏️ 编辑</button>
+      <button class="btn btn-danger btn-block" id="menu-delete">🗑️ 删除</button>
+    </div>
+  `;
+  UI.showModal('管理打卡项', bodyHTML, () => { return true; });
+  document.getElementById('menu-edit').addEventListener('click', () => {
+    UI.closeModal();
+    showEditItemModal(item);
+  });
+  document.getElementById('menu-delete').addEventListener('click', () => {
+    UI.closeModal();
+    App.data.customItems = App.data.customItems.filter(i => i.id !== itemId);
+    Object.keys(App.data.checkins).forEach(date => {
+      App.data.checkins[date] = App.data.checkins[date].filter(id => id !== itemId);
+    });
+    Storage.save(App.data);
+    CheckinModule.render();
+    CheckinModule.updateProgress();
+    CheckinModule.updateStreak();
+    UI.toast('🗑️ 已删除');
+  });
 };
 
 document.addEventListener('DOMContentLoaded', () => App.init());
