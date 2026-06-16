@@ -301,6 +301,12 @@ body {
 <div id="modal-container"></div>
 
 <script>
+// 本地日期辅助函数（避免UTC时区偏差）
+function localDate(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 const DEFAULT_ITEMS = [
   { id: 'morning_en',    name: '英语听力磨耳朵', icon: '☀️', detail: '15min' },
   { id: 'customers',     name: '联系5个客户',     icon: '💼', detail: '' },
@@ -385,7 +391,7 @@ const Storage = {
   save(data) {
     try {
       localStorage.setItem(this.STORAGE_KEY, JSON.stringify(data));
-    } catch (e) { UI.toast('存储空间不足，请导出数据后清理'); }
+    } catch (e) { UI.toast('⚠️ 存储空间不足！请到设置页导出数据备份', 6000); }
   },
 
   exportJSON() {
@@ -394,7 +400,7 @@ const Storage = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `成长打卡备份_${new Date().toISOString().slice(0,10)}.json`;
+    a.download = `成长打卡备份_${localDate()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     localStorage.setItem('growth_last_export', Date.now().toString());
@@ -476,7 +482,7 @@ const App = {
     UI.initTabs();
     CheckinModule.init();
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     const lastVisit = localStorage.getItem('growth_last_visit');
     if (lastVisit && lastVisit !== today) {
       const yesterdayDone = (this.data.checkins[lastVisit] || []).length;
@@ -486,6 +492,19 @@ const App = {
       }
     }
     localStorage.setItem('growth_last_visit', today);
+
+    // 监听页面可见性变化，跨午夜自动刷新
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        const nowDate = localDate();
+        if (nowDate !== this._lastKnownDate) {
+          this._lastKnownDate = nowDate;
+          CheckinModule.updateDate();
+          CheckinModule.updateStreak();
+        }
+      }
+    });
+    this._lastKnownDate = today;
   },
 
   getItems() {
@@ -501,7 +520,7 @@ const CheckinModule = {
     this.updateStreak();
   },
 
-  getToday() { return new Date().toISOString().slice(0, 10); },
+  getToday() { return localDate(); },
 
   getTodayCheckins() {
     return App.data.checkins[this.getToday()] || [];
@@ -566,11 +585,13 @@ const CheckinModule = {
 
   updateStreak() {
     let streak = 0;
+    const total = App.getItems().length;
+    if (total === 0) { document.getElementById('streak-display').textContent = '添加打卡项开始吧 💪'; return; }
     const d = new Date();
-    while (true) {
-      const key = d.toISOString().slice(0, 10);
+    const maxDays = 1095; // 3年上限，防止异常数据死循环
+    while (streak < maxDays) {
+      const key = localDate(d);
       const done = App.data.checkins[key] || [];
-      const total = App.getItems().length;
       if (done.length >= total) { streak++; d.setDate(d.getDate() - 1); }
       else break;
     }
