@@ -78,6 +78,20 @@ body {
   margin-bottom: 12px;
 }
 
+.milestone-card { cursor: pointer; transition: all .2s; }
+.milestone-card:hover { background: var(--bg-card-hover); }
+.milestone-card.current { box-shadow: 0 0 12px rgba(0,200,150,0.12); }
+
+.milestone-del-btn {
+  display: none;
+  font-size: 11px;
+  color: var(--danger);
+  cursor: pointer;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+.milestone-del-btn:hover { opacity: 0.7; }
+
 .checkin-item {
   display: flex;
   align-items: center;
@@ -521,6 +535,7 @@ const App = {
 
     CheckinModule.init();
     WeeklyModule.init();
+    MilestoneModule.init();
 
     const today = localDate();
     const lastVisit = localStorage.getItem('growth_last_visit');
@@ -856,6 +871,253 @@ const WeeklyModule = {
       UI.toast('✅ 周复盘已保存');
       return true;
     });
+  },
+};
+
+const MilestoneModule = {
+  init() {
+    this.render();
+  },
+
+  render() {
+    const container = document.getElementById('milestone-list');
+    if (!container) return;
+    container.innerHTML = App.data.milestones.map((m, i) => {
+      const total = this.countTotal(m);
+      const done = this.countDone(m);
+      const pct = total ? Math.round(done / total * 100) : 0;
+      const isCurrent = m.unlocked && pct < 70;
+      const isPast = m.unlocked && pct >= 70;
+      const isLocked = !m.unlocked;
+
+      return `
+        <div class="card milestone-card ${isCurrent ? 'current' : ''}"
+             style="${isCurrent ? 'border:1px solid var(--accent);' : ''}${isLocked ? 'opacity:0.4;' : ''}${isPast ? 'opacity:0.6;' : ''}"
+             data-month="${m.month}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div>
+              <span style="font-weight:bold;">📅 第${m.month}月</span>
+              <span style="font-size:12px;color:var(--text-secondary);margin-left:8px;">${m.theme}</span>
+              ${isLocked ? '<span style="font-size:11px;color:var(--text-disabled);margin-left:4px;">🔒</span>' : ''}
+              ${isPast ? '<span style="font-size:11px;color:var(--accent);margin-left:4px;">✅</span>' : ''}
+            </div>
+            <span style="color:${isCurrent ? 'var(--accent)' : 'var(--text-secondary)'};font-size:13px;">${done}/${total}</span>
+          </div>
+          <div style="height:3px;background:rgba(255,255,255,0.06);border-radius:2px;">
+            <div style="width:${pct}%;height:3px;background:var(--accent);border-radius:2px;transition:width .3s;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('.milestone-card').forEach(card => {
+      card.addEventListener('click', () => this.showDetail(parseInt(card.dataset.month)));
+    });
+  },
+
+  countTotal(m) {
+    let total = 0;
+    if (!m.items) return total;
+    Object.keys(m.items).forEach(cat => { total += m.items[cat].length; });
+    return total;
+  },
+
+  countDone(m) {
+    let done = 0;
+    if (!m.items) return done;
+    Object.keys(m.items).forEach(cat => {
+      m.items[cat].forEach(item => { if (item.done) done++; });
+    });
+    return done;
+  },
+
+  showDetail(monthNum) {
+    const m = App.data.milestones[monthNum - 1];
+    if (!m) return;
+    if (!m.unlocked) {
+      UI.toast('🔒 请先完成上月的里程碑');
+      return;
+    }
+
+    const catLabels = { sales: '🎯 销售里程碑', english: '🇬🇧 英语里程碑', tech: '🤖 技术/AI里程碑' };
+
+    const catHTML = Object.keys(m.items).map(cat => {
+      const items = m.items[cat].map(item => `
+        <div class="checkin-item ${item.done ? 'done' : ''}" data-text="${this.escapeHTML(item.text)}" data-cat="${cat}">
+          <div class="status">${item.done ? '✓' : ''}</div>
+          <div style="flex:1;">${item.text}</div>
+          <span class="milestone-del-btn" data-text="${this.escapeHTML(item.text)}" data-cat="${cat}">🗑️</span>
+        </div>
+      `).join('');
+      return `<div style="margin-bottom:12px;">
+        <div style="font-size:12px;color:var(--accent);margin-bottom:4px;">${catLabels[cat] || cat}</div>
+        ${items}
+      </div>`;
+    }).join('');
+
+    const total = this.countTotal(m);
+    const done = this.countDone(m);
+    const pct = total ? Math.round(done / total * 100) : 0;
+
+    const self = this;
+
+    UI.showModal(`📅 第${m.month}月 · ${m.theme}`, `
+      <div id="milestone-detail-scroll" style="max-height:50vh;overflow-y:auto;margin-bottom:12px;">
+        ${catHTML}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;" id="milestone-progress-bar">
+        <span style="font-size:12px;color:var(--text-secondary);" id="milestone-progress-text">进度 ${done}/${total} (${pct}%)</span>
+        <div style="flex:1;height:4px;background:rgba(255,255,255,0.06);border-radius:2px;">
+          <div style="width:${pct}%;height:4px;background:var(--accent);border-radius:2px;" id="milestone-progress-fill"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" id="milestone-add">+ 添加目标</button>
+        <button class="btn btn-secondary btn-sm" id="milestone-delete-toggle">🗑️ 删除</button>
+        <button class="btn btn-danger btn-sm" id="milestone-skip">跳过本月</button>
+      </div>
+    `, () => {
+      const modalBody = UI.modalBody();
+      if (!modalBody) return false;
+      const checkinItems = modalBody.querySelectorAll('.checkin-item');
+      const updates = {};
+      checkinItems.forEach(el => {
+        const cat = el.dataset.cat;
+        const text = el.dataset.text;
+        if (!updates[cat]) updates[cat] = {};
+        updates[cat][text] = el.classList.contains('done');
+      });
+      // Apply updates to data
+      Object.keys(updates).forEach(cat => {
+        if (!m.items[cat]) return;
+        m.items[cat].forEach(item => {
+          if (updates[cat].hasOwnProperty(item.text)) {
+            item.done = updates[cat][item.text];
+          }
+        });
+      });
+      Storage.save(App.data);
+      // Unlock next month if completion >= 70%
+      const newPct = self.countTotal(m) ? Math.round(self.countDone(m) / self.countTotal(m) * 100) : 0;
+      if (newPct >= 70) {
+        const nextMonth = App.data.milestones[monthNum];
+        if (nextMonth) nextMonth.unlocked = true;
+      }
+      self.render();
+      UI.toast('✅ 里程碑已保存');
+      return true;
+    });
+
+    // Bind event listeners after modal is in DOM
+    setTimeout(() => {
+      const modalBody = UI.modalBody();
+      if (!modalBody) return;
+
+      // Toggle checkin items
+      modalBody.querySelectorAll('.checkin-item').forEach(el => {
+        el.addEventListener('click', function(e) {
+          if (e.target.classList.contains('milestone-del-btn')) return;
+          this.classList.toggle('done');
+          const status = this.querySelector('.status');
+          if (status) {
+            status.textContent = this.classList.contains('done') ? '✓' : '';
+          }
+          // Update progress bar in real-time
+          self.updateModalProgress(modalBody, m);
+        });
+      });
+
+      // Add goal button
+      const addBtn = document.getElementById('milestone-add');
+      if (addBtn) {
+        addBtn.addEventListener('click', () => {
+          const cat = prompt('选择类别：sales / english / tech', 'sales');
+          if (!cat || !['sales', 'english', 'tech'].includes(cat)) return;
+          const text = prompt('输入目标内容：');
+          if (!text || !text.trim()) return;
+          if (!m.items[cat]) m.items[cat] = [];
+          m.items[cat].push({ text: text.trim(), done: false });
+          Storage.save(App.data);
+          UI.closeModal();
+          self.showDetail(monthNum);
+          UI.toast('✅ 已添加目标');
+        });
+      }
+
+      // Delete toggle
+      let deleteMode = false;
+      const deleteToggleBtn = document.getElementById('milestone-delete-toggle');
+      if (deleteToggleBtn) {
+        deleteToggleBtn.addEventListener('click', function() {
+          deleteMode = !deleteMode;
+          const delBtns = modalBody.querySelectorAll('.milestone-del-btn');
+          delBtns.forEach(btn => {
+            btn.style.display = deleteMode ? 'inline' : 'none';
+          });
+          this.textContent = deleteMode ? '完成' : '🗑️ 删除';
+          if (deleteMode) this.classList.add('btn-danger');
+          else this.classList.remove('btn-danger');
+        });
+      }
+
+      // Delete individual items
+      modalBody.querySelectorAll('.milestone-del-btn').forEach(btn => {
+        btn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          const cat = this.dataset.cat;
+          const text = this.dataset.text;
+          if (!m.items[cat]) return;
+          m.items[cat] = m.items[cat].filter(item => item.text !== text);
+          Storage.save(App.data);
+          UI.closeModal();
+          self.showDetail(monthNum);
+          UI.toast('🗑️ 已删除');
+        });
+      });
+
+      // Skip month button
+      const skipBtn = document.getElementById('milestone-skip');
+      if (skipBtn) {
+        skipBtn.addEventListener('click', () => {
+          if (!confirm('确定跳过本月里程碑？\n\n这将把本月标记为完成，并自动解锁下个月的里程碑。')) return;
+          // Mark all items as done
+          Object.keys(m.items).forEach(cat => {
+            m.items[cat].forEach(item => { item.done = true; });
+          });
+          // Unlock next month
+          const nextMonth = App.data.milestones[monthNum];
+          if (nextMonth) nextMonth.unlocked = true;
+          Storage.save(App.data);
+          self.render();
+          UI.closeModal();
+          UI.toast('⏭️ 已跳过本月，下月已解锁');
+        });
+      }
+    }, 100);
+  },
+
+  updateModalProgress(modalBody, m) {
+    if (!modalBody) return;
+    // Count done from current DOM state
+    let done = 0;
+    let total = 0;
+    modalBody.querySelectorAll('.checkin-item').forEach(el => {
+      total++;
+      if (el.classList.contains('done')) done++;
+    });
+    const pct = total ? Math.round(done / total * 100) : 0;
+    // Update text
+    const textEl = document.getElementById('milestone-progress-text');
+    if (textEl) textEl.textContent = `进度 ${done}/${total} (${pct}%)`;
+    // Update bar
+    const fillEl = document.getElementById('milestone-progress-fill');
+    if (fillEl) fillEl.style.width = pct + '%';
+  },
+
+  escapeHTML(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
   },
 };
 
