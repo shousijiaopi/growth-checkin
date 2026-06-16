@@ -536,6 +536,7 @@ const App = {
     CheckinModule.init();
     WeeklyModule.init();
     MilestoneModule.init();
+    SettingsModule.init();
 
     const today = localDate();
     const lastVisit = localStorage.getItem('growth_last_visit');
@@ -1118,6 +1119,99 @@ const MilestoneModule = {
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+  },
+};
+
+const SettingsModule = {
+  init() { this.render(); },
+
+  render() {
+    const container = document.getElementById('settings-content');
+
+    const customItemsHTML = App.data.customItems.map(item => {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:rgba(255,255,255,0.03);border-radius:6px;margin-bottom:6px;">' +
+        '<span>' + item.icon + ' ' + item.name + (item.detail ? ' (' + item.detail + ')' : '') + '</span>' +
+        '<button class="btn btn-danger btn-sm" data-delid="' + item.id + '">删除</button>' +
+      '</div>';
+    }).join('');
+
+    const lastExport = localStorage.getItem('growth_last_export');
+    let backupHint = '';
+    if (lastExport) {
+      const daysAgo = Math.floor((Date.now() - parseInt(lastExport)) / 86400000);
+      if (daysAgo >= 7) {
+        backupHint = '<p style="color:#ffd93d;font-size:12px;margin-top:8px;">⚠️ 上次导出已是 ' + daysAgo + ' 天前，建议立即备份</p>';
+      } else {
+        backupHint = '<p style="color:var(--text-secondary);font-size:12px;margin-top:8px;">上次导出：' + daysAgo + ' 天前</p>';
+      }
+    } else {
+      backupHint = '<p style="color:#ffd93d;font-size:12px;margin-top:8px;">⚠️ 尚未导出过数据，建议立即备份</p>';
+    }
+
+    container.innerHTML = '<div class="card">' +
+      '<h3 style="font-size:14px;margin-bottom:12px;">📋 自定义打卡项</h3>' +
+      (customItemsHTML || '<p style="color:var(--text-secondary);font-size:13px;">暂无自定义项，在首页点击「+ 添加打卡项」创建</p>') +
+      '</div>' +
+      '<div class="card">' +
+      '<h3 style="font-size:14px;margin-bottom:12px;">💾 数据备份</h3>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;">' +
+      '<button class="btn btn-primary btn-block" id="btn-export">📥 导出数据备份</button>' +
+      '<button class="btn btn-secondary btn-block" id="btn-import">📤 导入数据恢复</button>' +
+      '<input type="file" id="import-file" accept=".json" style="display:none;">' +
+      '</div>' + backupHint +
+      '<p style="font-size:11px;color:var(--text-secondary);margin-top:4px;">建议每周导出一次，防止数据丢失</p>' +
+      '</div>' +
+      '<div class="card">' +
+      '<h3 style="font-size:14px;margin-bottom:12px;color:var(--danger);">⚠️ 危险操作</h3>' +
+      '<button class="btn btn-danger btn-block" id="btn-reset">🗑️ 重置所有数据</button>' +
+      '</div>' +
+      '<div style="text-align:center;padding:20px;color:var(--text-disabled);font-size:11px;">成长打卡 v1.0 · 数据仅存储在本地浏览器</div>';
+
+    // Wire buttons
+    document.getElementById('btn-export').addEventListener('click', function() {
+      Storage.exportJSON();
+      setTimeout(function() { SettingsModule.render(); }, 200);
+    });
+    document.getElementById('btn-import').addEventListener('click', function() {
+      document.getElementById('import-file').click();
+    });
+    document.getElementById('import-file').addEventListener('change', function(e) {
+      if (e.target.files[0]) Storage.importJSON(e.target.files[0]);
+    });
+    document.getElementById('btn-reset').addEventListener('click', function() {
+      SettingsModule.confirmReset();
+    });
+
+    // Delete buttons for custom items
+    var delBtns = container.querySelectorAll('[data-delid]');
+    delBtns.forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        SettingsModule.removeItem(btn.getAttribute('data-delid'));
+      });
+    });
+  },
+
+  removeItem(id) {
+    App.data.customItems = App.data.customItems.filter(function(i) { return i.id !== id; });
+    Object.keys(App.data.checkins).forEach(function(date) {
+      App.data.checkins[date] = App.data.checkins[date].filter(function(iid) { return iid !== id; });
+    });
+    Storage.save(App.data);
+    CheckinModule.render();
+    CheckinModule.updateProgress();
+    this.render();
+    UI.toast('已删除');
+  },
+
+  confirmReset() {
+    UI.showModal('确认重置',
+      '<p style="color:var(--danger);margin-bottom:12px;">这将删除所有打卡记录、周复盘和里程碑数据。此操作不可撤销！</p>' +
+      '<p style="font-size:12px;color:var(--text-secondary);">建议先导出数据备份。</p>',
+      function() {
+        Storage.resetAll();
+        return true;
+      }
+    );
   },
 };
 
