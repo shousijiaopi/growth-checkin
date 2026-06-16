@@ -448,6 +448,17 @@ const UI = {
         const tab = btn.dataset.tab;
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
         document.getElementById('panel-' + tab).classList.add('active');
+        // Refresh content when switching tabs to avoid stale data
+        if (tab === 'checkin') {
+          CheckinModule.updateDate();
+          CheckinModule.updateStreak();
+        } else if (tab === 'weekly') {
+          WeeklyModule.render();
+        } else if (tab === 'milestones') {
+          MilestoneModule.render();
+        } else if (tab === 'settings') {
+          SettingsModule.render();
+        }
       });
     });
   },
@@ -1199,6 +1210,7 @@ const SettingsModule = {
     Storage.save(App.data);
     CheckinModule.render();
     CheckinModule.updateProgress();
+    CheckinModule.updateStreak();
     this.render();
     UI.toast('已删除');
   },
